@@ -16,6 +16,7 @@ File: `server/src/configs/variable.ts`
 
 - Add any custom roles that can impersonate to `S2sConfig.impersonationRoles`.
 - Default is `[Role.SuperAdmin]`.
+- An impersonator can only impersonate a user if they also hold every role that user has from `S2sConfig.builtInRoles` and `S2sConfig.impersonationRoles`. A `super_admin` can impersonate anyone. For example, a `SupportAdmin` can impersonate regular users and other `SupportAdmin` users, but not a `super_admin` or an `OrgAdmin`.
 
 Example:
 

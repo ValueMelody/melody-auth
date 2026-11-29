@@ -1173,7 +1173,7 @@ export type PostApiV1UsersByAuthIdImpersonationAndAppIdApiArg = {
   /** The id of the app */
   appId: number;
   body: {
-    /** The access token of the user impersonating, this user must be a super_admin */
+    /** The access token of the user impersonating, this user must hold an impersonation role */
     impersonatorToken?: string;
   };
 };

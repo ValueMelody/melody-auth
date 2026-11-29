@@ -8,6 +8,7 @@ import { decode } from 'hono/jwt'
 import { exchangeWithAuthToken } from '../oauth.test'
 import {
   adapterConfig, localeConfig, messageConfig, routeConfig,
+  variableConfig,
 } from 'configs'
 import app from 'index'
 import {
@@ -3443,6 +3444,149 @@ describe(
 
         process.env.ENFORCE_ONE_MFA_ENROLLMENT = ['email', 'otp'] as unknown as string
         process.env.ENABLE_USER_APP_CONSENT = true as unknown as string
+      },
+    )
+  },
+)
+
+describe(
+  'impersonation role ceiling',
+  () => {
+    // S2sConfig is frozen shallowly, so the role list can be extended to mirror a multi-role setup
+    const impersonationRoles = variableConfig.S2sConfig.impersonationRoles as string[]
+    const defaultImpersonationRoles = [...impersonationRoles]
+
+    beforeEach(async () => {
+      process.env.ENFORCE_ONE_MFA_ENROLLMENT = [] as unknown as string
+      process.env.ENABLE_USER_APP_CONSENT = false as unknown as string
+      impersonationRoles.push(
+        'support_admin',
+        'org_admin',
+      )
+
+      await insertUsers(db)
+      for (const roleName of ['support_admin', 'org_admin', 'customer']) {
+        await db.prepare('insert into role (name) values (?)').run(roleName)
+      }
+      await db.exec('delete from "user_role"')
+    })
+
+    afterEach(() => {
+      impersonationRoles.splice(
+        0,
+        impersonationRoles.length,
+        ...defaultImpersonationRoles,
+      )
+      process.env.ENFORCE_ONE_MFA_ENROLLMENT = ['email', 'otp'] as unknown as string
+      process.env.ENABLE_USER_APP_CONSENT = true as unknown as string
+    })
+
+    const assignRoles = async (
+      userId: number, roleNames: string[],
+    ) => {
+      for (const roleName of roleNames) {
+        const role = await db.prepare('select id from role where name = ?').get(roleName) as { id: number }
+        await db.prepare('insert into "user_role" ("userId", "roleId") values (?, ?)').run(
+          userId,
+          role.id,
+        )
+      }
+    }
+
+    // exchangeWithAuthToken signs in as user 1, who impersonates user 2
+    const impersonateUser2 = async () => {
+      const impersonator = await exchangeWithAuthToken(db)
+      const impersonatorRes = await impersonator.json() as { access_token: string }
+
+      return await app.request(
+        `${BaseRoute}/1-1-1-2/impersonation/1`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${await getS2sToken(db)}` },
+          body: JSON.stringify({ impersonatorToken: impersonatorRes.access_token }),
+        },
+        mock(db),
+      )
+    }
+
+    test.each([
+      ['super_admin', ['support_admin'], ['super_admin']],
+      ['super_admin alongside a shared role', ['support_admin'], ['super_admin', 'support_admin']],
+      ['another impersonation role', ['support_admin'], ['org_admin']],
+    ])(
+      'should reject impersonating a user holding %s the impersonator does not hold',
+      async (
+        _, impersonatorRoles, targetRoles,
+      ) => {
+        await assignRoles(
+          1,
+          impersonatorRoles,
+        )
+        await assignRoles(
+          2,
+          targetRoles,
+        )
+
+        const res = await impersonateUser2()
+
+        expect(res.status).toBe(400)
+        expect(await res.text()).toBe(messageConfig.RequestError.impersonateUserWithHigherRole)
+      },
+    )
+
+    test.each([
+      ['a user without roles from a support_admin', ['support_admin'], []],
+      ['a user with a non-privileged role from a support_admin', ['support_admin'], ['customer']],
+      ['a user holding the same impersonation role from a support_admin', ['support_admin'], ['support_admin']],
+      ['a user holding other impersonation roles from a super_admin', ['super_admin'], ['support_admin', 'org_admin']],
+      ['another super_admin from a super_admin', ['super_admin'], ['super_admin']],
+    ])(
+      'should allow impersonating %s',
+      async (
+        _, impersonatorRoles, targetRoles,
+      ) => {
+        await assignRoles(
+          1,
+          impersonatorRoles,
+        )
+        await assignRoles(
+          2,
+          targetRoles,
+        )
+
+        const res = await impersonateUser2()
+
+        expect(res.status).toBe(200)
+        expect(await res.json()).toHaveProperty('refresh_token')
+      },
+    )
+
+    test(
+      'should allow a super_admin to impersonate a user holding a built-in role the super_admin does not hold',
+      async () => {
+        const builtInRoles = variableConfig.S2sConfig.builtInRoles as string[]
+        builtInRoles.push('org_admin')
+
+        try {
+          await assignRoles(
+            1,
+            ['super_admin'],
+          )
+          await assignRoles(
+            2,
+            ['org_admin'],
+          )
+
+          const res = await impersonateUser2()
+
+          expect(res.status).toBe(200)
+          expect(await res.json()).toHaveProperty('refresh_token')
+        } finally {
+          builtInRoles.splice(
+            builtInRoles.indexOf('org_admin'),
+            1,
+          )
+        }
       },
     )
   },

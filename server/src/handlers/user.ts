@@ -478,6 +478,17 @@ export const impersonateUser = async (c: Context<typeConfig.Context>) => {
     throw new errorConfig.UnAuthorized(messageConfig.RequestError.impersonatorIsNotSuperAdmin)
   }
 
+  const userRoles = await roleService.getUserRoles(
+    c,
+    user.id,
+  )
+
+  userService.verifyCanImpersonateUser(
+    c,
+    impersonatorRoles,
+    userRoles,
+  )
+
   const impersonationScopes = [Scope.OfflineAccess, Scope.Profile]
   const requireConsent = await consentService.shouldCollectConsent(
     c,
@@ -494,11 +505,6 @@ export const impersonateUser = async (c: Context<typeConfig.Context>) => {
     )
     throw new errorConfig.UnAuthorized(messageConfig.RequestError.NoConsent)
   }
-
-  const userRoles = await roleService.getUserRoles(
-    c,
-    user.id,
-  )
 
   const scope = impersonationScopes.join(' ')
   const currentTimestamp = timeUtil.getCurrentTimestamp()
