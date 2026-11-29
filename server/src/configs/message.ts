@@ -134,6 +134,7 @@ export enum RequestError {
   impersonatorTokenIsRequired = 'impersonatorToken is required for impersonation',
   impersonatorIsNotSuperAdmin = 'Only super admin can impersonate other users',
   impersonateNonSpaApp = 'Impersonate request sent to a non-SPA app',
+  impersonateUserWithHigherRole = 'Can not impersonate a user holding a privileged role the impersonator does not hold',
   deleteBeforeMustBePresent = 'deleteBefore must be present and in utc format',
   AttributeIsRequired = 'Attribute is required',
   RoleNotFound = 'Role not found',

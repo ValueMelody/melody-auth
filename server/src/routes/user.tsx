@@ -602,7 +602,9 @@ userRoutes.delete(
  * /api/v1/users/{authId}/impersonation/{appId}:
  *   post:
  *     summary: Generate an impersonation refresh token for a user by authId and appId
- *     description: Required scope - root
+ *     description: Required scope - root.
+ *                  The impersonator must hold every built-in or impersonation role the target user holds,
+ *                  unless they are a super_admin.
  *     tags: [Users]
  *     parameters:
  *       - in: path
@@ -626,7 +628,7 @@ userRoutes.delete(
  *             properties:
  *               impersonatorToken:
  *                 type: string
- *                 description: The access token of the user impersonating, this user must be a super_admin
+ *                 description: The access token of the user impersonating, this user must hold an impersonation role
  *     responses:
  *       200:
  *         description: A refresh token for impersonation

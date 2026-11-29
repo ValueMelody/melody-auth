@@ -1,7 +1,7 @@
 import { Context } from 'hono'
 import { env } from 'hono/adapter'
 import {
-  GetUserInfoRes, Scope,
+  GetUserInfoRes, Role, Scope,
 } from '@melody-auth/shared'
 import {
   errorConfig,
@@ -1463,6 +1463,29 @@ export const verifyCanAssignRoles = (
     )
     throw new errorConfig.Forbidden(messageConfig.RequestError.NoRootScopeToAssignPrivilegedRole)
   }
+}
+
+export const verifyCanImpersonateUser = (
+  c: Context<typeConfig.Context>,
+  impersonatorRoles: string[],
+  targetRoles: string[],
+) => {
+  const {
+    builtInRoles, impersonationRoles,
+  } = variableConfig.S2sConfig
+
+  if (impersonatorRoles.includes(Role.SuperAdmin)) return
+
+  const protectedRoles: string[] = [...builtInRoles, ...impersonationRoles]
+  const hasHigherRole = targetRoles.some((role) => protectedRoles.includes(role) && !impersonatorRoles.includes(role))
+  if (!hasHigherRole) return
+
+  loggerUtil.triggerLogger(
+    c,
+    loggerUtil.LoggerLevel.Warn,
+    messageConfig.RequestError.impersonateUserWithHigherRole,
+  )
+  throw new errorConfig.Forbidden(messageConfig.RequestError.impersonateUserWithHigherRole)
 }
 
 export const verifyCanManagePrivilegedUser = async (

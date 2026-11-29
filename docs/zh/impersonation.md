@@ -16,6 +16,7 @@
 
 - 将允许进行模拟的自定义角色添加到 `S2sConfig.impersonationRoles`。
 - 默认值为 `[Role.SuperAdmin]`。
+- 模拟执行者只能模拟这样的用户：该用户持有的 `S2sConfig.builtInRoles` 和 `S2sConfig.impersonationRoles` 中的角色，模拟执行者也都持有。`super_admin` 可以模拟任何用户。例如，`SupportAdmin` 可以模拟普通用户和其他 `SupportAdmin` 用户，但不能模拟 `super_admin` 或 `OrgAdmin`。
 
 示例：
 
