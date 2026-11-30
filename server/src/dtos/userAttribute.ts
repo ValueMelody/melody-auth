@@ -1,16 +1,15 @@
 import {
-  IsArray,
   IsBoolean,
   IsNotEmpty,
   IsOptional,
   IsString,
   Length,
 } from 'class-validator'
+import {
+  IsLocaleValueArray, LocaleValue,
+} from 'dtos/common'
 
-interface AttributeLocale {
-  locale: string;
-  value: string;
-}
+type AttributeLocale = LocaleValue
 
 export class PostUserAttributeDto {
   @IsString()
@@ -21,7 +20,7 @@ export class PostUserAttributeDto {
   @IsNotEmpty()
     name: string
 
-  @IsArray()
+  @IsLocaleValueArray()
   @IsOptional()
     locales?: AttributeLocale[]
 
@@ -49,7 +48,7 @@ export class PostUserAttributeDto {
   @IsOptional()
     validationRegex?: string
 
-  @IsArray()
+  @IsLocaleValueArray()
   @IsOptional()
     validationLocales?: AttributeLocale[]
 
@@ -75,7 +74,7 @@ export class PutUserAttributeDto {
   @IsOptional()
     name: string
 
-  @IsArray()
+  @IsLocaleValueArray()
   @IsOptional()
     locales?: AttributeLocale[]
 
@@ -103,7 +102,7 @@ export class PutUserAttributeDto {
   @IsOptional()
     validationRegex?: string
 
-  @IsArray()
+  @IsLocaleValueArray()
   @IsOptional()
     validationLocales?: AttributeLocale[]
 

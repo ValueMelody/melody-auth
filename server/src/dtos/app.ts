@@ -6,6 +6,9 @@ import {
 } from 'class-validator'
 import { ClientType } from '@melody-auth/shared'
 import { requestUtil } from 'utils'
+import {
+  IsLocaleValueArray, LocaleValue,
+} from 'dtos/common'
 
 const formatRedirectUri = (redirectUris: string[]) => redirectUris
   .map((uri) => requestUtil.stripEndingSlash(uri.trim().toLowerCase()))
@@ -93,10 +96,7 @@ export class PutAppDto {
   }
 }
 
-export interface BannerLocale {
-  locale: string;
-  value: string;
-}
+export type BannerLocale = LocaleValue
 
 export class PostAppBannerDto {
   @IsString()
@@ -107,7 +107,7 @@ export class PostAppBannerDto {
   @IsOptional()
     text?: string
 
-  @IsArray()
+  @IsLocaleValueArray()
   @IsOptional()
     locales?: BannerLocale[]
 
@@ -127,7 +127,7 @@ export class PutAppBannerDto {
   @IsOptional()
     text?: string
 
-  @IsArray()
+  @IsLocaleValueArray()
   @IsOptional()
     locales?: BannerLocale[]
 

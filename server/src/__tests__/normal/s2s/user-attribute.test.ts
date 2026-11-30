@@ -714,3 +714,94 @@ describe(
     )
   },
 )
+
+describe(
+  'locale validation',
+  () => {
+    const invalidLocales = [
+      [{
+        locale: 'en',
+        value: {
+          tag: 'img', props: { onerror: 'alert(1)' },
+        },
+      }],
+      [{
+        locale: 'en', value: 1,
+      }],
+      [{ locale: 'en' }],
+      ['test name en'],
+    ]
+
+    test(
+      'should reject non-string locales and validationLocales on create',
+      async () => {
+        process.env.ENABLE_USER_ATTRIBUTE = true as unknown as string
+
+        for (const field of ['locales', 'validationLocales']) {
+          for (const locales of invalidLocales) {
+            const res = await app.request(
+              BaseRoute,
+              {
+                method: 'POST',
+                body: JSON.stringify({
+                  name: 'test name',
+                  includeInSignUpForm: true,
+                  requiredInSignUpForm: false,
+                  includeInIdTokenBody: false,
+                  includeInUserInfo: false,
+                  unique: false,
+                  [field]: locales,
+                }),
+                headers: { Authorization: `Bearer ${await getS2sToken(db)}` },
+              },
+              mock(db),
+            )
+            expect(res.status).toBe(400)
+            expect(await res.text()).toContain('isLocaleValueArray')
+          }
+        }
+
+        const { count } = await db.prepare('SELECT count(*) as count FROM "user_attribute"').get() as { count: number }
+        expect(count).toBe(0)
+
+        process.env.ENABLE_USER_ATTRIBUTE = false as unknown as string
+      },
+    )
+
+    test(
+      'should reject non-string locales and validationLocales on update',
+      async () => {
+        process.env.ENABLE_USER_ATTRIBUTE = true as unknown as string
+
+        await createNewUserAttribute2()
+
+        for (const field of ['locales', 'validationLocales']) {
+          for (const locales of invalidLocales) {
+            const res = await app.request(
+              `${BaseRoute}/1`,
+              {
+                method: 'PUT',
+                body: JSON.stringify({ [field]: locales }),
+                headers: { Authorization: `Bearer ${await getS2sToken(db)}` },
+              },
+              mock(db),
+            )
+            expect(res.status).toBe(400)
+            expect(await res.text()).toContain('isLocaleValueArray')
+          }
+        }
+
+        const res = await app.request(
+          `${BaseRoute}/1`,
+          { headers: { Authorization: `Bearer ${await getS2sToken(db)}` } },
+          mock(db),
+        )
+        const json = await res.json() as { userAttribute: userAttributeModel.Record }
+        expect(json.userAttribute.locales).toStrictEqual(newUserAttribute2.locales)
+        expect(json.userAttribute.validationLocales).toStrictEqual(newUserAttribute2.validationLocales)
+
+        process.env.ENABLE_USER_ATTRIBUTE = false as unknown as string
+      },
+    )
+  },
+)
