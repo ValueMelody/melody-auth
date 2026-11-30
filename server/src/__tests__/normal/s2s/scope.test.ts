@@ -678,3 +678,77 @@ describe(
     )
   },
 )
+
+describe(
+  'locale validation',
+  () => {
+    const invalidLocales = [
+      [{
+        locale: 'en',
+        value: {
+          tag: 'img', props: { onerror: 'alert(1)' },
+        },
+      }],
+      [{
+        locale: 'en', value: 1,
+      }],
+      [{ locale: 'en' }],
+      ['test en'],
+    ]
+
+    test(
+      'should reject non-string locales on create',
+      async () => {
+        for (const locales of invalidLocales) {
+          const res = await app.request(
+            BaseRoute,
+            {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${await getS2sToken(db)}` },
+              body: JSON.stringify({
+                name: 'test name',
+                type: 'spa',
+                locales,
+              }),
+            },
+            mock(db),
+          )
+          expect(res.status).toBe(400)
+          expect(await res.text()).toContain('isLocaleValueArray')
+        }
+
+        const scope = await db.prepare('SELECT * FROM "scope" WHERE name = ?').get('test name')
+        expect(scope).toBeUndefined()
+      },
+    )
+
+    test(
+      'should reject non-string locales on update',
+      async () => {
+        await createNewScope()
+
+        for (const locales of invalidLocales) {
+          const res = await app.request(
+            `${BaseRoute}/${newScopeId}`,
+            {
+              method: 'PUT',
+              headers: { Authorization: `Bearer ${await getS2sToken(db)}` },
+              body: JSON.stringify({ locales }),
+            },
+            mock(db),
+          )
+          expect(res.status).toBe(400)
+          expect(await res.text()).toContain('isLocaleValueArray')
+        }
+
+        const res = await app.request(
+          `${BaseRoute}/${newScopeId}`,
+          { headers: { Authorization: `Bearer ${await getS2sToken(db)}` } },
+          mock(db),
+        )
+        const json = await res.json() as { scope: typeof newScope }
+        expect(json.scope.locales).toStrictEqual(newScope.locales)
+      },
+    )
+  },
+)

@@ -1,14 +1,13 @@
 import {
-  IsArray,
   IsEnum,
   IsNotEmpty, IsOptional, IsString, Length,
 } from 'class-validator'
 import { ClientType } from '@melody-auth/shared'
+import {
+  IsLocaleValueArray, LocaleValue,
+} from 'dtos/common'
 
-export interface ScopeLocale {
-  locale: string;
-  value: string;
-}
+export type ScopeLocale = LocaleValue
 
 export class PutScopeDto {
   @IsString()
@@ -23,7 +22,7 @@ export class PutScopeDto {
   @IsOptional()
     note: string
 
-  @IsArray()
+  @IsLocaleValueArray()
   @IsOptional()
     locales?: ScopeLocale[]
 
@@ -50,7 +49,7 @@ export class PostScopeDto {
   @IsOptional()
     note: string
 
-  @IsArray()
+  @IsLocaleValueArray()
   @IsOptional()
     locales?: ScopeLocale[]
 

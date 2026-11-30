@@ -840,3 +840,103 @@ describe(
     )
   },
 )
+
+const elementShapedValue = {
+  tag: 'img',
+  props: {
+    src: 'x',
+    onerror: 'alert(1)',
+  },
+}
+
+const invalidLocales = [
+  [{
+    locale: 'en', value: elementShapedValue,
+  }],
+  [{
+    locale: 'en',
+    value: {
+      tag: 'div', props: { dangerouslySetInnerHTML: { __html: '<img src=x onerror=alert(1)>' } },
+    },
+  }],
+  [{
+    locale: 'en', value: 1,
+  }],
+  [{ locale: 'en' }],
+  [{
+    locale: 1, value: 'This is an info banner',
+  }],
+  ['This is an info banner'],
+  [null],
+  JSON.stringify({ en: 'This is an info banner' }),
+]
+
+describe(
+  'locale validation',
+  () => {
+    test(
+      'should reject non-string locales on create',
+      async () => {
+        process.env.ENABLE_APP_BANNER = true as unknown as string
+
+        for (const locales of invalidLocales) {
+          const res = await app.request(
+            BaseRoute,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                type: 'info',
+                text: 'This is a info banner',
+                locales,
+              }),
+              headers: { Authorization: `Bearer ${await getS2sToken(db)}` },
+            },
+            mock(db),
+          )
+          expect(res.status).toBe(400)
+          expect(await res.text()).toContain('isLocaleValueArray')
+        }
+
+        const { count } = await db.prepare('SELECT count(*) as count FROM "banner"').get() as { count: number }
+        expect(count).toBe(0)
+
+        process.env.ENABLE_APP_BANNER = false as unknown as string
+      },
+    )
+
+    test(
+      'should reject non-string locales on update',
+      async () => {
+        process.env.ENABLE_APP_BANNER = true as unknown as string
+
+        await insertAppBanner(db)
+
+        for (const locales of invalidLocales) {
+          const res = await app.request(
+            `${BaseRoute}/1`,
+            {
+              method: 'PUT',
+              body: JSON.stringify({ locales }),
+              headers: { Authorization: `Bearer ${await getS2sToken(db)}` },
+            },
+            mock(db),
+          )
+          expect(res.status).toBe(400)
+          expect(await res.text()).toContain('isLocaleValueArray')
+        }
+
+        const res = await app.request(
+          `${BaseRoute}/1`,
+          { headers: { Authorization: `Bearer ${await getS2sToken(db)}` } },
+          mock(db),
+        )
+        const json = await res.json() as { appBanner: bannerModel.Record }
+        expect(json.appBanner.locales).toStrictEqual([{
+          locale: 'en', value: 'This is an info banner',
+        }])
+
+        process.env.ENABLE_APP_BANNER = false as unknown as string
+      },
+    )
+  },
+)
