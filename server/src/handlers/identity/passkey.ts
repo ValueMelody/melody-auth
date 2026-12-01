@@ -201,6 +201,7 @@ export const postAuthorizePasskeyVerify = async (c: Context<typeConfig.Context>)
     user,
     request,
     isFullyAuthorized: true,
+    fullyAuthorizedBy: typeConfig.FullAuthorizeMethod.Passkey,
   }
 
   const authCode = await oauthHandler.createFullAuthorize(

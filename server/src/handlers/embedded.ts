@@ -410,6 +410,7 @@ export const signInWithRecoveryCode = async (c: Context<typeConfig.Context>) => 
     {
       ...sessionBody,
       isFullyAuthorized: true,
+      fullyAuthorizedBy: typeConfig.FullAuthorizeMethod.RecoveryCode,
     },
     user,
   )
@@ -976,6 +977,7 @@ export const postPasskeyVerify = async (c: Context<typeConfig.Context>) => {
     {
       ...sessionBody,
       isFullyAuthorized: true,
+      fullyAuthorizedBy: typeConfig.FullAuthorizeMethod.Passkey,
     },
     user,
   )

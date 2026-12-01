@@ -175,7 +175,7 @@ const verifyAuthCodeMfa = async (
   const bypassLocalMfa = isSocialLogin &&
     variableConfig.SocialSignInConfig.ExternalSignInCanBypassLocalMfa
 
-  if (!bypassLocalMfa && !authCodeBody.isFullyAuthorized) {
+  if (!bypassLocalMfa) {
     const isVerified = await areMfaFactorsVerified(
       c,
       authCode,
@@ -204,15 +204,17 @@ const verifyAuthCodeMfaAndConsent = async (
   authCode: string,
   authCodeBody: typeConfig.AuthCodeBody,
 ) => {
-  await verifyAuthCodeMfa(
-    c,
-    authCode,
-    authCodeBody,
-    mfaService.getAuthorizeMfaConfig(
+  if (!authCodeBody.isFullyAuthorized) {
+    await verifyAuthCodeMfa(
       c,
+      authCode,
       authCodeBody,
-    ),
-  )
+      mfaService.getAuthorizeMfaConfig(
+        c,
+        authCodeBody,
+      ),
+    )
+  }
 
   const requireConsent = await consentService.shouldCollectConsent(
     c,
@@ -230,7 +232,16 @@ const verifyAuthCodeMfaAndConsent = async (
   }
 }
 
+const isAccountMfaCoveredByFullAuthorize = (authCodeBody: typeConfig.AuthCodeBody): boolean => {
+  return !!authCodeBody.isFullyAuthorized &&
+    (authCodeBody.fullyAuthorizedBy === typeConfig.FullAuthorizeMethod.Passkey ||
+      authCodeBody.fullyAuthorizedBy === typeConfig.FullAuthorizeMethod.RecoveryCode)
+}
+
 const needsExtraAccountMfaCheck = (authCodeBody: typeConfig.AuthCodeBody): boolean => {
+  if (isAccountMfaCoveredByFullAuthorize(authCodeBody)) return false
+  if (authCodeBody.isFullyAuthorized) return true
+
   const hasUnlistedOtp = authCodeBody.user.otpVerified && !authCodeBody.user.mfaTypes.includes(userModel.MfaType.Otp)
   const hasUnlistedSms = Boolean(authCodeBody.user.smsPhoneNumber) &&
     authCodeBody.user.smsPhoneNumberVerified &&
@@ -266,7 +277,7 @@ const hasVerifiedAccountMfa = async (
   const isSocialLogin = !!authCodeBody.user.socialAccountId
   const bypassLocalMfa = isSocialLogin &&
     variableConfig.SocialSignInConfig.ExternalSignInCanBypassLocalMfa
-  if (bypassLocalMfa || authCodeBody.isFullyAuthorized) return true
+  if (bypassLocalMfa) return true
 
   return areMfaFactorsVerified(
     c,

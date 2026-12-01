@@ -75,7 +75,7 @@ export const parseGetAuthorizeDto = async (c: Context<typeConfig.Context>): Prom
 
 export const createFullAuthorize = async (
   c: Context<typeConfig.Context>,
-  authInfo: typeConfig.AuthCodeBody,
+  authInfo: typeConfig.AuthCodeBody & { fullyAuthorizedBy: typeConfig.FullAuthorizeMethod },
   options: { isDelivered?: boolean } = {},
 ) => {
   const authCode = genRandomString(128)
@@ -89,6 +89,7 @@ export const createFullAuthorize = async (
       user: authInfo.user,
       request: authInfo.request,
       isFullyAuthorized: true,
+      fullyAuthorizedBy: authInfo.fullyAuthorizedBy,
       isDelivered: options.isDelivered,
     },
     codeExpiresIn,
@@ -169,6 +170,7 @@ export const getAuthorize = async (c: Context<typeConfig.Context>) => {
           appName: stored.appName,
           user: sessionUser,
           request: queryDto,
+          fullyAuthorizedBy: typeConfig.FullAuthorizeMethod.Session,
         },
         { isDelivered: redirectToClient },
       )
