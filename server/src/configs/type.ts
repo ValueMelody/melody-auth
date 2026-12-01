@@ -114,6 +114,12 @@ export type Context = {
 
 export type App = Hono<Context, BlankSchema, '/'>
 
+export enum FullAuthorizeMethod {
+  Passkey = 'passkey',
+  RecoveryCode = 'recovery_code',
+  Session = 'session',
+}
+
 export interface AuthCodeBodyMfaConfig {
   e: boolean; // requireEmailMfa
   o: boolean; // requireOtpMfa
@@ -127,6 +133,7 @@ export interface AuthCodeBody {
   appId: number;
   appName: string;
   isFullyAuthorized?: boolean;
+  fullyAuthorizedBy?: FullAuthorizeMethod;
   isSecured?: boolean;
   isDelivered?: boolean;
   mfa?: AuthCodeBodyMfaConfig;
@@ -138,6 +145,7 @@ export interface EmbeddedSessionBody {
   appName: string;
   user?: userModel.Record;
   isFullyAuthorized?: boolean;
+  fullyAuthorizedBy?: FullAuthorizeMethod;
   isSecured?: boolean;
   mfa?: AuthCodeBodyMfaConfig;
   samlRequestId?: string;
@@ -149,6 +157,7 @@ export interface EmbeddedSessionBodyWithUser {
   appName: string;
   user: userModel.Record;
   isFullyAuthorized?: boolean;
+  fullyAuthorizedBy?: FullAuthorizeMethod;
   isSecured?: boolean;
   mfa?: AuthCodeBodyMfaConfig;
   samlRequestId?: string;

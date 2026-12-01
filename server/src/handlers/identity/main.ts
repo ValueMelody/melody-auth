@@ -96,6 +96,7 @@ export const postAuthorizeRecoveryCode = async (c: Context<typeConfig.Context>) 
     user,
     request,
     isFullyAuthorized: true,
+    fullyAuthorizedBy: typeConfig.FullAuthorizeMethod.RecoveryCode,
   }
 
   const authCode = await oauthHandler.createFullAuthorize(

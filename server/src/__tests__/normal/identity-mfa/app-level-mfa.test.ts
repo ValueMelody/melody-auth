@@ -1136,6 +1136,208 @@ describe(
         expect(user.recoveryCodeHash).toBeNull()
       },
     )
+
+    const getSessionIssuedCode = async (
+      appRecord: appModel.Record,
+      policy: Policy,
+    ) => {
+      const signInRes = await postSignInRequest(
+        db,
+        appRecord,
+      )
+      expect(signInRes.status).toBe(200)
+      expect((await signInRes.json() as { nextPage?: string }).nextPage).toBeUndefined()
+
+      const authorizeRes = await getSignInRequest(
+        db,
+        routeConfig.OauthRoute.Authorize,
+        appRecord,
+        `&policy=${policy}`,
+      )
+      expect(authorizeRes.status).toBe(302)
+      const location = new URL(
+        authorizeRes.headers.get('Location') ?? '',
+        'http://localhost',
+      )
+      expect(location.pathname).toBe(routeConfig.IdentityRoute.ProcessView)
+      expect(location.searchParams.get('step')).toBe(policy)
+      const code = location.searchParams.get('code') ?? ''
+      expect(code.length).toBeGreaterThan(0)
+      return code
+    }
+
+    const postPasskeyEnroll = async (code: string) => {
+      await mockedKV.put(
+        `${adapterConfig.BaseKVKey.PasskeyEnrollChallenge}-1`,
+        'Gu09HnxTsc01smwaCtC6yHE0MEg_d-qKUSpKi5BbLgU',
+      )
+      return app.request(
+        routeConfig.IdentityRoute.ProcessPasskeyEnroll,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            code,
+            locale: 'en',
+            enrollInfo: passkeyEnrollMock,
+          }),
+        },
+        mock(db),
+      )
+    }
+
+    test.each([
+      ['account-verified OTP not listed in mfaTypes', 'otp'],
+      ['global email MFA required', 'email'],
+    ] as const)(
+      'should block passkey and recovery code enrollment with a session-issued code on weaker app when %s',
+      async (
+        _label, accountFactor,
+      ) => {
+        setEnv(
+          'ENFORCE_ONE_MFA_ENROLLMENT',
+          [] as unknown as string,
+        )
+        setEnv(
+          'ALLOW_PASSKEY_ENROLLMENT',
+          true as unknown as string,
+        )
+        setEnv(
+          'ENABLE_RECOVERY_CODE',
+          true as unknown as string,
+        )
+        setEnv(
+          'ENABLE_USER_APP_CONSENT',
+          false as unknown as string,
+        )
+
+        if (accountFactor === 'otp') {
+          await configureWeakerAppAndOtpUser(
+            db,
+            cryptoUtil.genOtpSecret(),
+          )
+        } else {
+          setEnv(
+            'EMAIL_MFA_IS_REQUIRED',
+            true as unknown as string,
+          )
+          await db.prepare(disableAppMfaSql).run()
+          await insertUsers(db)
+        }
+
+        const appRecord = await getApp(db) as appModel.Record
+        const code = await getSessionIssuedCode(
+          appRecord,
+          Policy.UpdateInfo,
+        )
+
+        const passkeyRes = await postPasskeyEnroll(code)
+        expect(passkeyRes.status).toBe(401)
+        expect(await passkeyRes.text()).toBe(messageConfig.RequestError.MfaNotVerified)
+
+        const recoveryRes = await app.request(
+          `${routeConfig.IdentityRoute.ProcessRecoveryCodeEnroll}?code=${code}`,
+          { method: 'GET' },
+          mock(db),
+        )
+        expect(recoveryRes.status).toBe(401)
+        expect(await recoveryRes.text()).toBe(messageConfig.RequestError.MfaNotVerified)
+
+        const passkeys = await db.prepare('SELECT * FROM user_passkey WHERE "userId" = 1').all()
+        expect(passkeys.length).toBe(0)
+        const user = await db.prepare('SELECT * FROM "user" WHERE id = 1').get() as userModel.Raw
+        expect(user.recoveryCodeHash).toBeNull()
+      },
+    )
+
+    test(
+      'should allow passkey enrollment after embedded recovery code sign-in on weaker app with account OTP',
+      async () => {
+        setEnv(
+          'ENFORCE_ONE_MFA_ENROLLMENT',
+          [] as unknown as string,
+        )
+        setEnv(
+          'ALLOW_PASSKEY_ENROLLMENT',
+          true as unknown as string,
+        )
+        setEnv(
+          'ENABLE_RECOVERY_CODE',
+          true as unknown as string,
+        )
+        setEnv(
+          'ENABLE_USER_APP_CONSENT',
+          false as unknown as string,
+        )
+        setEnv(
+          'EMBEDDED_AUTH_ORIGINS',
+          ['http://localhost:3000'] as unknown as string,
+        )
+
+        await configureWeakerAppAndOtpUser(
+          db,
+          cryptoUtil.genOtpSecret(),
+        )
+        const {
+          recoveryCode, recoveryHash,
+        } = await cryptoUtil.genRecoveryCode()
+        await db.prepare('update "user" set "recoveryCodeHash" = ? where id = 1').run(recoveryHash)
+
+        const appRecord = await getApp(db) as appModel.Record
+        const initiateRes = await app.request(
+          routeConfig.EmbeddedRoute.Initiate,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              clientId: appRecord.clientId,
+              redirectUri: 'http://localhost:3000',
+              codeChallengeMethod: 'S256',
+              codeChallenge: 'ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0',
+              scopes: ['profile', 'openid', 'offline_access'],
+              locale: 'en',
+            }),
+          },
+          mock(db),
+        )
+        const { sessionId } = await initiateRes.json() as { sessionId: string }
+
+        const recoverySignInRes = await app.request(
+          routeConfig.EmbeddedRoute.RecoveryCode.replace(
+            ':sessionId',
+            sessionId,
+          ),
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              email: 'test@email.com',
+              recoveryCode,
+            }),
+          },
+          mock(db),
+        )
+        expect(recoverySignInRes.status).toBe(200)
+        expect((await recoverySignInRes.json() as { success: boolean }).success).toBe(true)
+
+        await mockedKV.put(
+          `${adapterConfig.BaseKVKey.PasskeyEnrollChallenge}-1`,
+          'Gu09HnxTsc01smwaCtC6yHE0MEg_d-qKUSpKi5BbLgU',
+        )
+        const passkeyRes = await app.request(
+          routeConfig.EmbeddedRoute.PasskeyEnroll.replace(
+            ':sessionId',
+            sessionId,
+          ),
+          {
+            method: 'POST',
+            body: JSON.stringify({ enrollInfo: passkeyEnrollMock }),
+          },
+          mock(db),
+        )
+        expect(passkeyRes.status).toBe(200)
+
+        const passkeys = await db.prepare('SELECT * FROM user_passkey WHERE "userId" = 1').all()
+        expect(passkeys.length).toBe(1)
+      },
+    )
   },
 )
 
