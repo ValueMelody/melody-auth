@@ -155,7 +155,7 @@ userRoutes.delete(
  *     description: Required scope - write_user.
  *                  Assigning a privileged role (e.g. super_admin) additionally requires
  *                  the caller to hold the root scope.
- *                  Changing the roles of, or deactivating, a user with a privileged role
+ *                  Changing the roles of, or deactivating or reactivating, a user with a privileged role
  *                  also requires the root scope.
  *     tags: [Users]
  *     parameters:

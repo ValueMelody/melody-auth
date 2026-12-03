@@ -4548,6 +4548,71 @@ describe(
     )
 
     test(
+      'should reject reactivating a deactivated user with a privileged role from a write_user caller',
+      async () => {
+        await insertUsers(db)
+        await db.prepare('update "user" set "isActive" = 0 where id = 2').run()
+
+        const res = await superAdminReq(
+          'PUT',
+          '',
+          await getWriteUserToken(),
+          { isActive: true },
+        )
+
+        expect(res.status).toBe(400)
+        expect(await res.text()).toBe(messageConfig.RequestError.NoRootScopeToManagePrivilegedUser)
+
+        const user = await db.prepare('SELECT * FROM "user" WHERE id = 2').get() as userModel.Raw
+        expect(user.isActive).toBe(0)
+      },
+    )
+
+    test(
+      'should allow reactivating a deactivated user with a privileged role from a root caller',
+      async () => {
+        await insertUsers(db)
+        await db.prepare('update "user" set "isActive" = 0 where id = 2').run()
+
+        const res = await superAdminReq(
+          'PUT',
+          '',
+          await getS2sToken(db),
+          { isActive: true },
+        )
+        const json = await res.json() as { user: userModel.ApiRecordFull }
+
+        expect(res.status).toBe(200)
+        expect(json.user.isActive).toBe(true)
+
+        const user = await db.prepare('SELECT * FROM "user" WHERE id = 2').get() as userModel.Raw
+        expect(user.isActive).toBe(1)
+      },
+    )
+
+    test(
+      'should allow reactivating a deactivated user without a privileged role from a write_user caller',
+      async () => {
+        await insertUsers(db)
+        await db.prepare('update "user" set "isActive" = 0 where id = 1').run()
+
+        const res = await app.request(
+          `${BaseRoute}/1-1-1-1`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({ isActive: true }),
+            headers: { Authorization: `Bearer ${await getWriteUserToken()}` },
+          },
+          mock(db),
+        )
+
+        expect(res.status).toBe(200)
+        const user = await db.prepare('SELECT * FROM "user" WHERE id = 1').get() as userModel.Raw
+        expect(user.isActive).toBe(1)
+      },
+    )
+
+    test(
       'should allow updating the name of a user with a privileged role from a write_user caller',
       async () => {
         await insertUsers(db)
