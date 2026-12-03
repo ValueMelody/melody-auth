@@ -29,6 +29,11 @@ export const handleAuthCodeTokenExchange = async (
   bodyDto: oauthDto.PostTokenAuthCodeDto,
   options: { persistAuthCode?: boolean } = {},
 ) => {
+  identityService.ensureNotSensitivePolicyAuthCode(
+    c,
+    authInfo,
+  )
+
   const { AUTH_CODE_VERIFIER_THRESHOLD: threshold } = env(c)
 
   let ip: string | undefined

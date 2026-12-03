@@ -104,6 +104,7 @@ export enum RequestError {
   InvalidPasskeyVerifyRequest = 'Invalid passkey verify request',
   PasswordlessNotVerified = 'Passwordless code not verified',
   MfaNotVerified = 'Try to exchange token while MFA code is not verified',
+  SensitivePolicyAuthCode = 'Auth code issued for an account management policy can not be used to sign in',
   MfaEnrolled = 'User already enrolled with MFA',
   RecoveryCodeAlreadySet = 'Recovery code already set',
   OtpAlreadySet = 'OTP authentication already set',

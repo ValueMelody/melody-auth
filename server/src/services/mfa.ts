@@ -25,6 +25,8 @@ export interface MfaConfig {
   allowEmailMfaAsBackup: boolean;
 }
 
+// Codes for these policies follow account-level MFA, not the app's, so /token and code delivery reject them.
+// Only add policies that end on an account-management page; never add a sign-in policy.
 const SensitiveAccountPolicies = new Set<string>([
   oauthDto.Policy.ResetMfa,
   oauthDto.Policy.ManageRecoveryCode,

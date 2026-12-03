@@ -1567,3 +1567,252 @@ describe(
     )
   },
 )
+
+const exchangeAuthCode = async (
+  db: Database,
+  code: string,
+) => app.request(
+  routeConfig.OauthRoute.Token,
+  {
+    method: 'POST',
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      code_verifier: 'abc',
+    }).toString(),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  },
+  mock(db),
+)
+
+const requireAppEmailMfaSql =
+  'update app set "useSystemMfaConfig" = 0, "requireEmailMfa" = 1, "requireOtpMfa" = 0, "requireSmsMfa" = 0, "allowEmailMfaAsBackup" = 0 where id = 1'
+
+describe(
+  'sensitive policy auth codes can not sign in',
+  () => {
+    test.each(sensitivePolicies)(
+      'should reject token exchange for policy %s even though app-level MFA was skipped',
+      async (
+        policy, expectedView,
+      ) => {
+        setEnv(
+          'ENFORCE_ONE_MFA_ENROLLMENT',
+          [] as unknown as string,
+        )
+        setEnv(
+          'ALLOW_PASSKEY_ENROLLMENT',
+          true as unknown as string,
+        )
+        setEnv(
+          'ENABLE_RECOVERY_CODE',
+          true as unknown as string,
+        )
+        setEnv(
+          'ENABLE_USER_APP_CONSENT',
+          false as unknown as string,
+        )
+
+        await db.prepare(requireAppEmailMfaSql).run()
+        await insertUsers(db)
+        await db.prepare('update "user" set "skipPasskeyEnroll" = 1, "recoveryCodeHash" = ? where id = 1').run('123')
+
+        const appRecord = await getApp(db)
+
+        const plainSignInRes = await postSignInRequest(
+          db,
+          appRecord,
+        )
+        const plainSignInJson = await plainSignInRes.json() as { code: string }
+        const plainTokenRes = await exchangeAuthCode(
+          db,
+          plainSignInJson.code,
+        )
+        expect(plainTokenRes.status).toBe(401)
+        expect(await plainTokenRes.text()).toBe(messageConfig.RequestError.MfaNotVerified)
+
+        const signInRes = await postSignInRequest(
+          db,
+          appRecord,
+          { policy },
+        )
+        expect(signInRes.status).toBe(200)
+        const signInJson = await signInRes.json() as { code: string; nextPage?: string }
+        expect(signInJson.nextPage).toBe(expectedView)
+
+        const tokenRes = await exchangeAuthCode(
+          db,
+          signInJson.code,
+        )
+        expect(tokenRes.status).toBe(400)
+        expect(await tokenRes.text()).toBe(messageConfig.RequestError.SensitivePolicyAuthCode)
+
+        const actionRes = await invokeSensitivePolicyAction(
+          db,
+          policy,
+          signInJson.code,
+        )
+        expect(actionRes.status).toBe(200)
+      },
+    )
+
+    test(
+      'should reject token exchange after enrolling a new OTP under default enforcement',
+      async () => {
+        setEnv(
+          'ENFORCE_ONE_MFA_ENROLLMENT',
+          ['otp', 'email'] as unknown as string,
+        )
+        setEnv(
+          'ALLOW_PASSKEY_ENROLLMENT',
+          true as unknown as string,
+        )
+        setEnv(
+          'ENABLE_USER_APP_CONSENT',
+          false as unknown as string,
+        )
+
+        await db.prepare(requireAppEmailMfaSql).run()
+        await insertUsers(
+          db,
+          false,
+        )
+        await db.prepare('update "user" set "skipPasskeyEnroll" = 1 where id = 1').run()
+
+        const appRecord = await getApp(db)
+        const signInRes = await postSignInRequest(
+          db,
+          appRecord,
+          { policy: Policy.ManagePasskey },
+        )
+        expect(signInRes.status).toBe(200)
+        const signInJson = await signInRes.json() as { code: string; nextPage?: string }
+        expect(signInJson.nextPage).toBe(routeConfig.View.MfaEnroll)
+
+        const enrollRes = await app.request(
+          routeConfig.IdentityRoute.ProcessMfaEnroll,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              code: signInJson.code,
+              locale: 'en',
+              type: userModel.MfaType.Otp,
+            }),
+          },
+          mock(db),
+        )
+        expect(enrollRes.status).toBe(200)
+
+        const setupRes = await app.request(
+          `${routeConfig.IdentityRoute.OtpMfaSetup}?code=${signInJson.code}&locale=en`,
+          { method: 'GET' },
+          mock(db),
+        )
+        expect(setupRes.status).toBe(200)
+        const user = await db.prepare('select "otpSecret" from "user" where id = 1').get() as { otpSecret: string }
+
+        const otpRes = await app.request(
+          routeConfig.IdentityRoute.ProcessOtpMfa,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              code: signInJson.code,
+              locale: 'en',
+              mfaCode: authenticator.generate(user.otpSecret),
+            }),
+          },
+          mock(db),
+        )
+        expect(otpRes.status).toBe(200)
+        const otpJson = await otpRes.json() as { nextPage?: string }
+        expect(otpJson.nextPage).toBe(routeConfig.View.ManagePasskey)
+
+        const tokenRes = await exchangeAuthCode(
+          db,
+          signInJson.code,
+        )
+        expect(tokenRes.status).toBe(400)
+        expect(await tokenRes.text()).toBe(messageConfig.RequestError.SensitivePolicyAuthCode)
+      },
+    )
+
+    test(
+      'should not deliver the code or set a session when the policy page is unavailable',
+      async () => {
+        setEnv(
+          'ENFORCE_ONE_MFA_ENROLLMENT',
+          [] as unknown as string,
+        )
+        setEnv(
+          'ENABLE_PASSWORD_RESET',
+          false as unknown as string,
+        )
+        setEnv(
+          'ENABLE_USER_APP_CONSENT',
+          false as unknown as string,
+        )
+
+        await db.prepare(requireAppEmailMfaSql).run()
+        await insertUsers(db)
+        await db.prepare('update "user" set "skipPasskeyEnroll" = 1, "recoveryCodeHash" = ? where id = 1').run('123')
+
+        const appRecord = await getApp(db)
+        const signInRes = await postSignInRequest(
+          db,
+          appRecord,
+          { policy: Policy.ChangePassword },
+        )
+        expect(signInRes.status).toBe(400)
+        expect(await signInRes.text()).toBe(messageConfig.RequestError.SensitivePolicyAuthCode)
+        expect(sessionStore[adapterConfig.getAuthInfoSessionKeyByClientId(appRecord.clientId)]).toBeUndefined()
+      },
+    )
+
+    test(
+      'should reject token exchange for a session-issued sensitive policy code',
+      async () => {
+        setEnv(
+          'ENFORCE_ONE_MFA_ENROLLMENT',
+          [] as unknown as string,
+        )
+        setEnv(
+          'ENABLE_USER_APP_CONSENT',
+          false as unknown as string,
+        )
+
+        await db.prepare(disableAppMfaSql).run()
+        await insertUsers(db)
+        await db.prepare('update "user" set "skipPasskeyEnroll" = 1, "recoveryCodeHash" = ? where id = 1').run('123')
+
+        const appRecord = await getApp(db)
+        const signInRes = await postSignInRequest(
+          db,
+          appRecord,
+        )
+        expect(signInRes.status).toBe(200)
+        expect(sessionStore[adapterConfig.getAuthInfoSessionKeyByClientId(appRecord.clientId)]).toBeDefined()
+
+        const authorizeRes = await getSignInRequest(
+          db,
+          routeConfig.OauthRoute.Authorize,
+          appRecord,
+          `&policy=${Policy.ChangePassword}`,
+        )
+        expect(authorizeRes.status).toBe(302)
+        const location = authorizeRes.headers.get('Location')!
+        expect(location).toContain(`step=${Policy.ChangePassword}`)
+        const code = new URL(
+          location,
+          'http://localhost',
+        ).searchParams.get('code')!
+
+        const tokenRes = await exchangeAuthCode(
+          db,
+          code,
+        )
+        expect(tokenRes.status).toBe(400)
+        expect(await tokenRes.text()).toBe(messageConfig.RequestError.SensitivePolicyAuthCode)
+      },
+    )
+  },
+)
