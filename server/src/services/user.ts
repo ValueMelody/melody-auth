@@ -1535,7 +1535,7 @@ export const updateUser = async (
     )
   }
 
-  if (dto.roles || dto.isActive === false) {
+  if (dto.roles || dto.isActive !== undefined) {
     await verifyCanManagePrivilegedUser(
       c,
       user.id,
