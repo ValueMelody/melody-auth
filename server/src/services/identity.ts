@@ -316,12 +316,31 @@ export const ensureAuthCodeIsSecured = async (
   )
 }
 
+export const ensureNotSensitivePolicyAuthCode = (
+  c: Context<typeConfig.Context>,
+  authCodeBody: typeConfig.AuthCodeBody,
+) => {
+  if (!mfaService.isSensitiveAuthCode(authCodeBody)) return
+
+  loggerUtil.triggerLogger(
+    c,
+    loggerUtil.LoggerLevel.Warn,
+    messageConfig.RequestError.SensitivePolicyAuthCode,
+  )
+  throw new errorConfig.Forbidden(messageConfig.RequestError.SensitivePolicyAuthCode)
+}
+
 export const markAuthCodeAsDelivered = async (
   c: Context<typeConfig.Context>,
   authCode: string,
   authCodeBody: typeConfig.AuthCodeBody,
   options: { persistAuthCode?: boolean } = {},
 ) => {
+  ensureNotSensitivePolicyAuthCode(
+    c,
+    authCodeBody,
+  )
+
   if (authCodeBody.isDelivered) return
 
   const { AUTHORIZATION_CODE_EXPIRES_IN: codeExpiresIn } = env(c)
@@ -617,6 +636,11 @@ export const processPostAuthorize = async (
   }
 
   if (!options.skipDeliver) {
+    ensureNotSensitivePolicyAuthCode(
+      c,
+      authCodeBody,
+    )
+
     sessionService.setAuthInfoSession(
       c,
       authCodeBody,
