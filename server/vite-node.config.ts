@@ -7,6 +7,23 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig(async () => {
   return {
+    server: {
+      host: 'localhost',
+      allowedHosts: [],
+      fs: {
+        strict: true,
+        deny: [
+          '.env',
+          '.env.*',
+          '*.{crt,pem,key,p8}',
+          '**/.git/**',
+          '.dev.vars',
+          '.dev.vars.*',
+          'node_session_secret',
+          '**/.wrangler/**',
+        ],
+      },
+    },
     plugins: [
       tsconfigPaths({ root: './' }),
       tailwindcss(),
